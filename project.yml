@@ -13,6 +13,7 @@ targets:
       - path: .
         excludes:
           - README.md
+          - Info.plist
           - project.yml
           - .gitignore
           - "*.xcodeproj"
@@ -21,6 +22,7 @@ targets:
       MARKETING_VERSION: "0.1.0"
       CURRENT_PROJECT_VERSION: "1"
       GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_FILE: Info.plist
       INFOPLIST_KEY_CFBundleDisplayName: Poka
       INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
       SWIFT_VERSION: "6.0"
