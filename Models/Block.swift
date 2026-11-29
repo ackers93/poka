@@ -12,11 +12,13 @@ enum BlockKind: String, CaseIterable, Identifiable, Codable {
     case divider
     case toggle
     case table
+    case pageLink
 
     var id: String { rawValue }
 
     var menuTitle: String {
         switch self {
+        case .pageLink: "Link to page"
         case .paragraph: "Text"
         case .heading1: "Heading 1"
         case .heading2: "Heading 2"
@@ -33,6 +35,7 @@ enum BlockKind: String, CaseIterable, Identifiable, Codable {
 
     var menuKeywords: [String] {
         switch self {
+        case .pageLink: ["link", "page"]
         case .paragraph: ["text", "paragraph", "p"]
         case .heading1: ["h1", "heading1", "heading", "title"]
         case .heading2: ["h2", "heading2"]
@@ -49,6 +52,7 @@ enum BlockKind: String, CaseIterable, Identifiable, Codable {
 
     var systemImage: String {
         switch self {
+        case .pageLink: "link"
         case .paragraph: "text.alignleft"
         case .heading1: "textformat.size.larger"
         case .heading2: "textformat.size"

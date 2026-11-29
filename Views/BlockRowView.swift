@@ -8,6 +8,8 @@ import AppKit
 
 struct BlockRowView: View {
     @Binding var block: Block
+    let noteStore: NoteStore
+    @Binding var pagePickerID: UUID?
     var media: NoteMedia?
     var listMarker: String?
     var slashState: SlashCommandState?
@@ -53,7 +55,9 @@ struct BlockRowView: View {
                         .padding(.top, markerTopPadding)
                 }
 
-                if let media {
+                if block.kind == .pageLink {
+                    PageLinkRow(block: $block, store: noteStore, pickerID: $pagePickerID)
+                } else if let media {
                     MediaPreview(media: media).id(media.url)
                 } else if block.kind == .toggle {
                     Button(action: onToggleExpanded) {
@@ -641,5 +645,112 @@ private struct TableBlockView: View {
             copy.insert(offset == 0 ? "Column \(index + 1)" : "", at: index)
             return copy
         }
+    }
+}
+
+private struct PageLinkRow: View {
+    @Environment(VaultService.self) private var vault
+    @Binding var block: Block
+    let store: NoteStore
+    @Binding var pickerID: UUID?
+
+    private func path(for note: Note) -> String {
+        guard let root = vault.rootURL else { return "" }
+        return note.fileURL.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+    }
+
+    var body: some View {
+        let target = store.notes.first { path(for: $0) == block.text }
+        Button {
+            if let target { store.select(target) }
+            else { pickerID = block.id }
+        } label: {
+            HStack(spacing: 7) {
+                if let icon = target?.frontmatter.icon { Text(icon) }
+                else { Image(systemName: "doc") }
+                Text(target?.title ?? (block.text.isEmpty ? "Select a page…" : block.text))
+                    .underline(target != nil)
+            }
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Change linked page") { pickerID = block.id }
+        }
+        .popover(isPresented: Binding(
+            get: { pickerID == block.id },
+            set: { if !$0 && pickerID == block.id { pickerID = nil } }
+        )) {
+            PageLinkPicker(notes: store.notes.filter { $0.id != store.selectedNoteID }, path: path) { note in
+                block.text = path(for: note)
+                pickerID = nil
+            }
+        }
+    }
+}
+
+private struct PageLinkPicker: View {
+    let notes: [Note]
+    let path: (Note) -> String
+    let choose: (Note) -> Void
+    @State private var query = ""
+    @State private var index = 0
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        let matches = notes.filter {
+            query.isEmpty || $0.title.localizedStandardContains(query) || path($0).localizedStandardContains(query)
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Select a page").font(.headline)
+            TextField("Search for a page…", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .focused($searching)
+                .onChange(of: query) { index = 0 }
+                .onSubmit { if matches.indices.contains(index) { choose(matches[index]) } }
+                .onKeyPress(.downArrow) {
+                    index = min(index + 1, max(0, matches.count - 1))
+                    return .handled
+                }
+                .onKeyPress(.upArrow) {
+                    index = max(0, index - 1)
+                    return .handled
+                }
+            if matches.isEmpty {
+                Text(notes.isEmpty ? "No other pages in this vault" : "No matching pages")
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(Array(matches.enumerated()), id: \.element.id) { offset, note in
+                                Button { choose(note) } label: {
+                                    HStack {
+                                        if let icon = note.frontmatter.icon { Text(icon) }
+                                        else { Image(systemName: "doc") }
+                                        VStack(alignment: .leading) {
+                                            Text(note.title).lineLimit(1)
+                                            Text(path(note)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                    }
+                                    .padding(6)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(offset == index ? Color.secondary.opacity(0.13) : .clear,
+                                                in: RoundedRectangle(cornerRadius: 5))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .id(note.id)
+                            }
+                        }
+                    }
+                    .frame(height: min(240, CGFloat(matches.count * 50)))
+                    .onChange(of: index) { if matches.indices.contains(index) { reader.scrollTo(matches[index].id) } }
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 310)
+        .onAppear { searching = true }
+        .presentationCompactAdaptation(.popover)
     }
 }

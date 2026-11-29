@@ -6,6 +6,7 @@ struct BlockEditorView: View {
     @State private var mediaInsertion: InsertionPoint?
     @State private var importError: String?
     @Bindable var noteStore: NoteStore
+    @State private var pagePickerID: UUID?
     @State private var focusedBlockID: UUID?
     @State private var slashStates: [UUID: SlashCommandState] = [:]
     @State private var selectedSlashCommandIndices: [UUID: Int] = [:]
@@ -70,6 +71,7 @@ struct BlockEditorView: View {
             }
         }
         .onChange(of: noteStore.selectedNoteID) { _, _ in
+            pagePickerID = nil
             slashStates = [:]
             selectedSlashCommandIndices = [:]
             selectedIDs = []
@@ -259,6 +261,8 @@ struct BlockEditorView: View {
     private func blockRow(at index: Int, siblings: [Block], block: Block) -> some View {
         BlockRowView(
             block: binding(for: block),
+            noteStore: noteStore,
+            pagePickerID: $pagePickerID,
             media: mediaReference(for: block),
             listMarker: listMarker(for: block, at: index, siblings: siblings),
             slashState: slashStates[block.id],
@@ -342,7 +346,7 @@ struct BlockEditorView: View {
             },
             set: { updatedBlock in
                 guard replaceBlock(updatedBlock, id: block.id, in: &noteStore.editorBlocks) else { return }
-                if updatedBlock.kind == .table { noteStore.commitEditorBlocks(noteStore.editorBlocks) }
+                if [.table, .pageLink].contains(updatedBlock.kind) { noteStore.commitEditorBlocks(noteStore.editorBlocks) }
             }
         )
     }
@@ -413,6 +417,12 @@ struct BlockEditorView: View {
         } else if block.kind == .table, kind != .table {
             block.text = MarkdownCodec.serialize([block])
             block.tableRows = nil
+        }
+        if kind == .pageLink {
+            block.text = ""
+            pagePickerID = block.id
+            slashStates[block.id] = nil
+            selectedSlashCommandIndices[block.id] = nil
         }
         block.kind = kind
         if kind == .divider {

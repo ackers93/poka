@@ -100,7 +100,12 @@ enum MarkdownCodec {
                 continue
             }
 
-            if trimmed.hasPrefix("### ") {
+            if trimmed.hasPrefix("[["), trimmed.hasSuffix("]]"), trimmed.count >= 4,
+               !trimmed.dropFirst(2).dropLast(2).contains(where: { $0 == "[" || $0 == "]" }),
+               let path = trimmed.dropFirst(2).dropLast(2).removingPercentEncoding,
+               path.isEmpty || path.lowercased().hasSuffix(".md") {
+                blocks.append(Block(kind: .pageLink, text: path))
+            } else if trimmed.hasPrefix("### ") {
                 blocks.append(Block(kind: .heading3, text: String(trimmed.dropFirst(4))))
             } else if trimmed.hasPrefix("## ") {
                 blocks.append(Block(kind: .heading2, text: String(trimmed.dropFirst(3))))
@@ -177,6 +182,10 @@ enum MarkdownCodec {
                         lines.append("| " + Array(repeating: "---", count: row.count).joined(separator: " | ") + " |")
                     }
                 }
+            case .pageLink:
+                let allowed = CharacterSet(charactersIn: "%[]").union(.newlines).inverted
+                let path = block.text.addingPercentEncoding(withAllowedCharacters: allowed) ?? block.text
+                lines.append("[[\(path)]]")
             case .paragraph:
                 lines.append(block.text)
             case .heading1:
