@@ -13,6 +13,12 @@ enum MarkdownCodec {
             let line = String(lines[index])
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
+            if trimmed == "<!-- poka:columns -->", let layout = parseColumns(lines, start: index + 1) {
+                blocks.append(layout.block)
+                index = layout.end
+                continue
+            }
+
             if let header = cells(in: trimmed), index + 1 < lines.count,
                isTableSeparator(lines[index + 1], width: header.count) {
                 var rows = [header]
@@ -133,6 +139,26 @@ enum MarkdownCodec {
         return blocks
     }
 
+    private static func parseColumns(_ lines: [Substring], start: Int) -> (block: Block, end: Int)? {
+        var columns: [Block] = []
+        var index = start
+        let prefix = "<!-- poka:column "
+        while index < lines.count, lines[index].hasPrefix(prefix), lines[index].hasSuffix(" -->") {
+            guard let width = Double(lines[index].dropFirst(prefix.count).dropLast(4)),
+                  width.isFinite, width > 0, width <= 1 else { return nil }
+            index += 1
+            var body: [Substring] = []
+            while index < lines.count, lines[index].hasPrefix("    ") {
+                body.append(lines[index].dropFirst(4))
+                index += 1
+            }
+            columns.append(.column(width: width, blocks: parse(lines: body)))
+        }
+        guard columns.count >= 2, index < lines.count, lines[index] == "<!-- /poka:columns -->",
+              abs(columns.reduce(0) { $0 + ($1.columnWidth ?? 0) } - 1) < 0.000001 else { return nil }
+        return (Block(kind: .columns, children: columns), index + 1)
+    }
+
     private static func quoteLine(_ line: String) -> String? {
         let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
         guard trimmed.first == ">" else { return nil }
@@ -162,6 +188,13 @@ enum MarkdownCodec {
         var lines: [String] = []
         for block in blocks {
             switch block.kind {
+            case .columns:
+                lines.append("<!-- poka:columns -->")
+                for column in block.children {
+                    lines.append("<!-- poka:column \(column.columnWidth ?? 1 / Double(block.children.count)) -->")
+                    lines += serialize(column.children).components(separatedBy: "\n").map { "    " + $0 }
+                }
+                lines.append("<!-- /poka:columns -->")
             case .table:
                 let rows = block.tableRows ?? Block.newTable(title: block.text)
                 for (index, row) in rows.enumerated() {

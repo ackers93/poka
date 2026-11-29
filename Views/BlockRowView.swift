@@ -55,7 +55,13 @@ struct BlockRowView: View {
                         .padding(.top, markerTopPadding)
                 }
 
-                if block.kind == .pageLink {
+                if block.kind == .columns {
+                    Button { block.addColumn() } label: {
+                        Label("Add column", systemImage: "plus.rectangle")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                } else if block.kind == .pageLink {
                     PageLinkRow(block: $block, store: noteStore, pickerID: $pagePickerID)
                 } else if let media {
                     MediaPreview(media: media).id(media.url)
@@ -261,7 +267,7 @@ private struct BlockControls: View {
             .accessibilityLabel(currentKind == .toggle ? "Add nested block" : "Add block below")
 
             Menu {
-                ForEach(BlockKind.allCases) { kind in
+                ForEach(currentKind == .columns ? [] : BlockKind.allCases) { kind in
                     Button {
                         onChangeKind(kind)
                     } label: {

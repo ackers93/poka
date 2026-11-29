@@ -13,11 +13,13 @@ enum BlockKind: String, CaseIterable, Identifiable, Codable {
     case toggle
     case table
     case pageLink
+    case columns
 
     var id: String { rawValue }
 
     var menuTitle: String {
         switch self {
+        case .columns: "Columns"
         case .pageLink: "Link to page"
         case .paragraph: "Text"
         case .heading1: "Heading 1"
@@ -35,6 +37,7 @@ enum BlockKind: String, CaseIterable, Identifiable, Codable {
 
     var menuKeywords: [String] {
         switch self {
+        case .columns: ["columns", "split", "layout"]
         case .pageLink: ["link", "page"]
         case .paragraph: ["text", "paragraph", "p"]
         case .heading1: ["h1", "heading1", "heading", "title"]
@@ -52,6 +55,7 @@ enum BlockKind: String, CaseIterable, Identifiable, Codable {
 
     var systemImage: String {
         switch self {
+        case .columns: "rectangle.split.2x1"
         case .pageLink: "link"
         case .paragraph: "text.alignleft"
         case .heading1: "textformat.size.larger"
@@ -74,6 +78,20 @@ struct Block: Identifiable, Equatable, Codable {
     var text: String
     var tableRows: [[String]]?
     var children: [Block]
+    // Column containers live in a columns block's children so ordinary tree edits work inside them.
+    var columnWidth: Double?
+
+    static func column(width: Double, blocks: [Block]) -> Block {
+        var column = Block(children: blocks)
+        column.columnWidth = width
+        return column
+    }
+
+    mutating func addColumn() {
+        children.append(.column(width: 1, blocks: [Block()]))
+        let width = 1 / Double(children.count)
+        for index in children.indices { children[index].columnWidth = width }
+    }
 
     static func newTable(title: String) -> [[String]] {
         [[title.isEmpty ? "Column 1" : title, "Column 2"], ["", ""]]

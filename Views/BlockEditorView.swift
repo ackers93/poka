@@ -153,7 +153,7 @@ struct BlockEditorView: View {
                                 .onChanged { drag in
                                     let range = min(drag.startLocation.y, drag.location.y)...max(drag.startLocation.y, drag.location.y)
                                     selectedIDs = Set(rowFrames.compactMap { id, frame in
-                                        range.overlaps(frame.minY...frame.maxY) ? id : nil
+                                        frame.minX <= drag.startLocation.x && drag.startLocation.x <= frame.maxX && range.overlaps(frame.minY...frame.maxY) ? id : nil
                                     })
                                     focusedBlockID = nil
                                     #if !os(macOS)
@@ -183,6 +183,17 @@ struct BlockEditorView: View {
                     }
                     .onDrop(of: BlockDropDelegate.types, delegate: dropDelegate(for: block.id))
 
+                if block.kind == .columns {
+                    ColumnsView(block: binding(for: block)) { column in
+                        VStack(alignment: .leading, spacing: 2) {
+                            blockTree(column.children)
+                            if column.children.isEmpty {
+                                Button("Add block") { insertChildBlock(in: column.id) }
+                                    .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
                 if block.kind == .toggle, expandedToggleIDs.contains(block.id) {
                     blockTree(block.children)
                         .padding(.leading, 34)
@@ -242,16 +253,17 @@ struct BlockEditorView: View {
     private var selectionMoveGesture: some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named("blockSelection"))
             .updating($insertionPoint) { drag, point, _ in
-                point = dropPosition(at: drag.location.y)
+                point = dropPosition(at: drag.location)
             }
             .onEnded { drag in
-                guard let point = dropPosition(at: drag.location.y) else { return }
+                guard let point = dropPosition(at: drag.location) else { return }
                 moveBlocks(selectedIDs, relativeTo: point.blockID, after: point.after)
             }
     }
 
-    private func dropPosition(at y: CGFloat) -> InsertionPoint? {
-        let nearest = rowFrames.min {
+    private func dropPosition(at location: CGPoint) -> InsertionPoint? {
+        let y = location.y
+        let nearest = rowFrames.filter { $0.value.minX <= location.x && location.x <= $0.value.maxX }.min {
             max($0.value.minY - y, y - $0.value.maxY) < max($1.value.minY - y, y - $1.value.maxY)
         }
         guard let (id, frame) = nearest, !selectedIDs.contains(id) else { return nil }
@@ -346,7 +358,7 @@ struct BlockEditorView: View {
             },
             set: { updatedBlock in
                 guard replaceBlock(updatedBlock, id: block.id, in: &noteStore.editorBlocks) else { return }
-                if [.table, .pageLink].contains(updatedBlock.kind) { noteStore.commitEditorBlocks(noteStore.editorBlocks) }
+                if [.table, .pageLink, .columns].contains(updatedBlock.kind) { noteStore.commitEditorBlocks(noteStore.editorBlocks) }
             }
         )
     }
@@ -395,7 +407,7 @@ struct BlockEditorView: View {
         if kind == .divider {
             insertBlock(after: blockID, kind: .paragraph)
         }
-        focusedBlockID = blockID
+        focusedBlockID = kind == .columns ? block.children.first?.children.first?.id : blockID
     }
 
     private func changeBlockKind(blockID: UUID, to kind: BlockKind) {
@@ -403,7 +415,7 @@ struct BlockEditorView: View {
         updateBlockKind(&block, to: kind)
         _ = replaceBlock(block, id: blockID, in: &noteStore.editorBlocks)
         noteStore.commitEditorBlocks(noteStore.editorBlocks)
-        focusedBlockID = blockID
+        focusedBlockID = kind == .columns ? block.children.first?.children.first?.id : blockID
 
         if kind == .divider {
             insertBlock(after: blockID, kind: .paragraph)
@@ -411,6 +423,13 @@ struct BlockEditorView: View {
     }
 
     private func updateBlockKind(_ block: inout Block, to kind: BlockKind) {
+        if kind == .columns {
+            var content = Block(kind: block.kind, text: block.text, children: block.children)
+            content.tableRows = block.tableRows
+            block = Block(id: block.id, kind: .columns, children: [.column(width: 1, blocks: [content])])
+            block.addColumn()
+            return
+        }
         if kind == .table, block.kind != .table {
             block.tableRows = Block.newTable(title: block.text)
             block.text = ""
@@ -573,7 +592,7 @@ struct BlockEditorView: View {
 
     private func appendChild(_ child: Block, to toggleID: UUID, in blocks: inout [Block]) -> Bool {
         for index in blocks.indices {
-            if blocks[index].id == toggleID, blocks[index].kind == .toggle {
+            if blocks[index].id == toggleID, (blocks[index].kind == .toggle || blocks[index].columnWidth != nil) {
                 blocks[index].children.append(child)
                 return true
             }
@@ -817,5 +836,69 @@ private struct EmojiPalette: View {
 private extension Collection {
     subscript(safe index: Index) -> Element? {
         indices.contains(index) ? self[index] : nil
+    }
+}
+
+private struct ColumnsView<Content: View>: View {
+    @Binding var block: Block
+    @ViewBuilder let content: (Block) -> Content
+    @State private var viewport: CGFloat = 0
+    @GestureState private var resize: Resize?
+
+    private struct Resize {
+        let index: Int
+        let delta: CGFloat
+    }
+
+    private let gutter: CGFloat = 14
+    private let minimum: CGFloat = 150
+
+    var body: some View {
+        let columns = block.children
+        let gutters = gutter * CGFloat(max(0, columns.count - 1))
+        let smallest = columns.compactMap(\.columnWidth).min() ?? 1
+        let width = max(viewport - gutters, 200 * CGFloat(columns.count), minimum / smallest)
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(Array(columns.enumerated()), id: \.element.id) { index, column in
+                    let change = resize.map { adjustment($0, for: index, width: width) } ?? 0
+                    content(column)
+                        .frame(width: width * (column.columnWidth ?? 0) + change, alignment: .topLeading)
+                        .clipped()
+                    if index + 1 < columns.count {
+                        Rectangle()
+                            .fill(Color.secondary.opacity(resize?.index == index ? 0.8 : 0.35))
+                            .frame(width: 2)
+                            .frame(width: gutter)
+                            .frame(maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                                .updating($resize) { drag, state, _ in
+                                    state = Resize(index: index, delta: drag.translation.width)
+                                }
+                                .onEnded { drag in
+                                    let change = adjustment(Resize(index: index, delta: drag.translation.width),
+                                                            for: index, width: width) / width
+                                    var updated = block
+                                    updated.children[index].columnWidth = (columns[index].columnWidth ?? 0) + change
+                                    updated.children[index + 1].columnWidth = (columns[index + 1].columnWidth ?? 0) - change
+                                    block = updated
+                                })
+                            .help("Drag to resize columns")
+                            .accessibilityLabel("Resize columns")
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewport = $0 }
+    }
+
+    private func adjustment(_ drag: Resize, for index: Int, width: CGFloat) -> CGFloat {
+        guard index == drag.index || index == drag.index + 1 else { return 0 }
+        let left = width * (block.children[drag.index].columnWidth ?? 0)
+        let right = width * (block.children[drag.index + 1].columnWidth ?? 0)
+        let delta = min(max(drag.delta, minimum - left), right - minimum)
+        return index == drag.index ? delta : -delta
     }
 }
