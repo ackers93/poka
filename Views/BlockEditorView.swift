@@ -11,6 +11,8 @@ struct BlockEditorView: View {
     @State private var slashStates: [UUID: SlashCommandState] = [:]
     @State private var selectedSlashCommandIndices: [UUID: Int] = [:]
     @State private var selectedIDs: Set<UUID> = []
+    private let selectionGutter: CGFloat = 12
+
     private struct InsertionPoint: Equatable {
         let blockID: UUID?
         let after: Bool
@@ -44,10 +46,9 @@ struct BlockEditorView: View {
             }
             .coordinateSpace(name: "blockSelection")
             .onPreferenceChange(BlockFrames.self) { rowFrames = $0 }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 8)
             .padding(.vertical, 16)
-            .frame(maxWidth: 720, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle(noteStore.selectedNote?.title ?? "Note")
         .alert("Media import", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
@@ -142,10 +143,10 @@ struct BlockEditorView: View {
             VStack(alignment: .leading, spacing: 2) {
                 blockRow(at: index, siblings: blocks, block: block)
                     .simultaneousGesture(TapGesture().onEnded { selectedIDs.removeAll() })
-                    .padding(.leading, 20)
+                    .padding(.leading, selectionGutter)
                     .overlay(alignment: .leading) {
                         Color.clear
-                            .frame(width: 20)
+                            .frame(width: selectionGutter)
                             .contentShape(Rectangle())
                             .help("Drag to select blocks")
                             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("blockSelection"))
