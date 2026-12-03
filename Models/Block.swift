@@ -113,6 +113,18 @@ struct SlashCommandState: Equatable {
     var suffixLength: Int
 }
 
+struct ReusableBlock: Identifiable, Codable {
+    let id: UUID
+    let name: String
+    let blocks: [Block]
+
+    init(name: String, blocks: [Block]) {
+        self.id = UUID()
+        self.name = name
+        self.blocks = blocks
+    }
+}
+
 enum SlashCommandParser {
     /// Notion-style: `/` at the end of the block text opens the menu; characters after `/` filter it.
     static func activeCommand(in text: String) -> SlashCommandState? {

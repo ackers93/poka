@@ -11,11 +11,27 @@ struct BlockEditorView: View {
     @State private var slashStates: [UUID: SlashCommandState] = [:]
     @State private var selectedSlashCommandIndices: [UUID: Int] = [:]
     @State private var selectedIDs: Set<UUID> = []
+    @State private var reusableBlockDraft: ReusableBlockDraft?
+    @State private var reusableBlockName = ""
+    @State private var reusableBlockInsertion: ReusableBlockInsertion?
     private let selectionGutter: CGFloat = 12
 
     private struct InsertionPoint: Equatable {
         let blockID: UUID?
         let after: Bool
+    }
+
+    private struct ReusableBlockDraft {
+        let noteID: String
+        let blocks: [Block]
+    }
+
+    private struct ReusableBlockInsertion: Identifiable {
+        let id = UUID()
+        let noteID: String
+        let anchorID: UUID?
+        let commandText: String?
+        let library: [ReusableBlock]
     }
 
     @GestureState private var selectingRange = false
@@ -56,11 +72,41 @@ struct BlockEditorView: View {
         } message: {
             Text(importError ?? "")
         }
+        .alert("Save as Reusable Block", isPresented: Binding(
+            get: { reusableBlockDraft != nil },
+            set: { if !$0 { reusableBlockDraft = nil } }
+        ), presenting: reusableBlockDraft) { draft in
+            TextField("Name", text: $reusableBlockName)
+            Button("Save") {
+                if noteStore.selectedNoteID == draft.noteID,
+                   noteStore.saveReusableBlock(named: reusableBlockName, blocks: draft.blocks) {
+                    selectedIDs.removeAll()
+                }
+            }
+            .disabled(reusableBlockName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Save a copy to insert in any note in this vault.")
+        }
+        .sheet(item: $reusableBlockInsertion) { insertion in
+            ReusableBlockPicker(library: insertion.library) { reusableBlock in
+                insertReusableBlock(reusableBlock, at: insertion)
+                reusableBlockInsertion = nil
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 NoteIconPicker(icon: noteStore.selectedNote?.frontmatter.icon) { icon in
                     noteStore.setSelectedNoteIcon(icon)
                 }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    showReusableBlocks(at: focusedBlockID)
+                } label: {
+                    Label("Insert Reusable Block", systemImage: "square.on.square")
+                }
+                .help("Insert a reusable block")
             }
         }
         #if os(macOS)
@@ -76,6 +122,8 @@ struct BlockEditorView: View {
             slashStates = [:]
             selectedSlashCommandIndices = [:]
             selectedIDs = []
+            reusableBlockDraft = nil
+            reusableBlockInsertion = nil
             draggedBlockID = nil
             expandedToggleIDs = []
             focusedBlockID = noteStore.editorBlocks.first?.id
@@ -106,6 +154,7 @@ struct BlockEditorView: View {
             if !selectedIDs.isEmpty {
                 HStack {
                     Text("\(selectedIDs.count) selected")
+                    Button("Save as Reusable Block") { beginSavingReusableBlock(selectedIDs) }
                     Button("Delete", role: .destructive) { deleteSelection() }
                     Button("Deselect") { selectedIDs.removeAll() }
                 }
@@ -333,6 +382,7 @@ struct BlockEditorView: View {
             onChangeKind: { kind in
                 changeBlockKind(blockID: block.id, to: kind)
             },
+            onSaveReusableBlock: { beginSavingReusableBlock([block.id]) },
             onDeleteBlock: {
                 if selectedIDs.contains(block.id) { deleteSelection() }
                 else { deleteBlock(id: block.id) }
@@ -396,6 +446,10 @@ struct BlockEditorView: View {
 
     private func applySlashCommand(blockID: UUID, command: SlashCommand) {
         guard var block = findBlock(id: blockID, in: noteStore.editorBlocks) else { return }
+        if command == .reusableBlock {
+            showReusableBlocks(at: blockID, commandText: block.text)
+            return
+        }
         if let slash = slashStates[blockID] {
             block.text = String(block.text.dropLast(slash.suffixLength))
         }
@@ -413,6 +467,59 @@ struct BlockEditorView: View {
             insertBlock(after: blockID, kind: .paragraph)
         }
         focusedBlockID = kind == .columns ? block.children.first?.children.first?.id : blockID
+    }
+
+    private func beginSavingReusableBlock(_ ids: Set<UUID>) {
+        guard let noteID = noteStore.selectedNoteID else { return }
+        var remaining = noteStore.editorBlocks
+        let blocks = extract(ids, from: &remaining)
+        guard !blocks.isEmpty else { return }
+        reusableBlockName = ""
+        reusableBlockDraft = ReusableBlockDraft(noteID: noteID, blocks: blocks)
+    }
+
+    private func showReusableBlocks(at anchorID: UUID?, commandText: String? = nil) {
+        guard let noteID = noteStore.selectedNoteID, let library = noteStore.loadReusableBlocks() else { return }
+        if let anchorID, commandText != nil {
+            slashStates[anchorID] = nil
+            selectedSlashCommandIndices[anchorID] = nil
+        }
+        reusableBlockInsertion = ReusableBlockInsertion(
+            noteID: noteID, anchorID: anchorID, commandText: commandText, library: library
+        )
+    }
+
+    private func insertReusableBlock(_ reusableBlock: ReusableBlock, at insertion: ReusableBlockInsertion) {
+        guard noteStore.selectedNoteID == insertion.noteID else { return }
+        let copies = noteStore.instantiateReusableBlock(reusableBlock)
+        guard let first = copies.first else { return }
+        var blocks = noteStore.editorBlocks
+
+        if let id = insertion.anchorID {
+            guard var anchor = findBlock(id: id, in: blocks) else {
+                noteStore.errorMessage = "The insertion location changed. Choose a block and try again."
+                return
+            }
+            if let commandText = insertion.commandText {
+                guard anchor.text == commandText, let command = SlashCommandParser.activeCommand(in: commandText) else {
+                    noteStore.errorMessage = "The insertion location changed. Choose a block and try again."
+                    return
+                }
+                anchor.text = String(anchor.text.dropLast(command.suffixLength))
+                _ = replaceBlock(anchor, id: id, in: &blocks)
+            }
+            guard insert(copies, relativeTo: id, after: true, in: &blocks) else { return }
+            if anchor.kind == .paragraph, anchor.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               anchor.children.isEmpty {
+                _ = removeBlock(id: id, from: &blocks)
+            }
+        } else {
+            blocks.append(contentsOf: copies)
+        }
+
+        selectedIDs.removeAll()
+        noteStore.commitEditorBlocks(blocks)
+        focusedBlockID = first.kind == .columns ? first.children.first?.children.first?.id : first.id
     }
 
     private func createSubpage(at block: Block) {

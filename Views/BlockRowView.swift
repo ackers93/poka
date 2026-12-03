@@ -26,6 +26,7 @@ struct BlockRowView: View {
     let onDismissSlashCommand: () -> Bool
     let onAddBlock: () -> Void
     let onChangeKind: (BlockKind) -> Void
+    let onSaveReusableBlock: () -> Void
     let onDeleteBlock: () -> Void
     let onDragStart: () -> Void
     let isToggleExpanded: Bool
@@ -41,6 +42,7 @@ struct BlockRowView: View {
                     currentKind: block.kind,
                     onAddBlock: onAddBlock,
                     onChangeKind: onChangeKind,
+                    onSaveReusableBlock: onSaveReusableBlock,
                     onDeleteBlock: onDeleteBlock,
                     onDragStart: onDragStart,
                     blockID: block.id
@@ -252,6 +254,7 @@ private struct BlockControls: View {
     let currentKind: BlockKind
     let onAddBlock: () -> Void
     let onChangeKind: (BlockKind) -> Void
+    let onSaveReusableBlock: () -> Void
     let onDeleteBlock: () -> Void
     let onDragStart: () -> Void
     let blockID: UUID
@@ -278,6 +281,10 @@ private struct BlockControls: View {
 
                 Divider()
 
+                Button(action: onSaveReusableBlock) {
+                    Label("Save as Reusable Block", systemImage: "square.on.square")
+                }
+
                 Button(role: .destructive, action: onDeleteBlock) {
                     Label("Delete block", systemImage: "trash")
                 }
@@ -287,8 +294,8 @@ private struct BlockControls: View {
                     .frame(width: 22, height: 22)
             }
             .menuStyle(.borderlessButton)
-            .help("Drag to move · Click to change block type")
-            .accessibilityLabel("Move or change block type")
+            .help("Drag to move · Click for block options")
+            .accessibilityLabel("Block options")
             .onDrag {
                 onDragStart()
                 let provider = NSItemProvider()

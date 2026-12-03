@@ -109,6 +109,79 @@ final class NoteStore {
         loadSelectedNoteContent()
     }
 
+    func loadReusableBlocks() -> [ReusableBlock]? {
+        guard let root = vault?.startAccessingVault() else { return nil }
+        defer { vault?.stopAccessingVault() }
+
+        do {
+            return try readReusableBlocks(at: reusableBlocksURL(in: root)).sorted {
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+        } catch {
+            errorMessage = "Could not read reusable blocks. \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    @discardableResult
+    func saveReusableBlock(named name: String, blocks: [Block]) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !blocks.isEmpty, let note = selectedNote,
+              let root = vault?.startAccessingVault() else { return false }
+        defer { vault?.stopAccessingVault() }
+
+        let url = reusableBlocksURL(in: root)
+        do {
+            var library = try readReusableBlocks(at: url)
+            guard !library.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
+                errorMessage = "A reusable block named “\(name)” already exists."
+                return false
+            }
+
+            let storedBlocks = blocks.map { block in
+                copyReusableBlock(block, from: note.fileURL, to: url, vault: root)
+            }
+            library.append(ReusableBlock(name: name, blocks: storedBlocks))
+            try JSONEncoder().encode(library).write(to: url, options: .atomic)
+            return true
+        } catch {
+            errorMessage = "Could not save the reusable block. \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func instantiateReusableBlock(_ reusableBlock: ReusableBlock) -> [Block] {
+        guard let note = selectedNote, let root = vault?.rootURL else { return [] }
+        let source = reusableBlocksURL(in: root)
+        return reusableBlock.blocks.map { copyReusableBlock($0, from: source, to: note.fileURL, vault: root) }
+    }
+
+    private func reusableBlocksURL(in root: URL) -> URL {
+        root.appendingPathComponent(".poka-reusable-blocks.json", isDirectory: false)
+    }
+
+    private func readReusableBlocks(at url: URL) throws -> [ReusableBlock] {
+        do {
+            return try JSONDecoder().decode([ReusableBlock].self, from: Data(contentsOf: url))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        }
+    }
+
+    private func copyReusableBlock(_ block: Block, from source: URL, to destination: URL, vault: URL) -> Block {
+        var text = block.text
+        // Poka's media paths are relative to the containing file, including inside nested blocks.
+        if block.kind == .paragraph {
+            text = NoteMedia.rebaseLinks(in: text, from: source, to: destination, vault: vault)
+        }
+        let children = block.children.map { copyReusableBlock($0, from: source, to: destination, vault: vault) }
+        var copy = Block(kind: block.kind, text: text, children: children)
+        copy.linkedPageID = block.linkedPageID
+        copy.tableRows = block.tableRows
+        copy.columnWidth = block.columnWidth
+        return copy
+    }
+
     func createNote(in folder: URL? = nil) {
         guard let root = vault?.startAccessingVault() else { return }
         defer { vault?.stopAccessingVault() }
