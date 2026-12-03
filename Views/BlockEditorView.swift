@@ -286,8 +286,8 @@ struct BlockEditorView: View {
                 updateSlashState(for: block.id, text: text)
                 noteStore.commitEditorBlocks(noteStore.editorBlocks)
             },
-            onSelectSlashCommand: { kind in
-                applySlashCommand(blockID: block.id, kind: kind)
+            onSelectSlashCommand: { command in
+                applySlashCommand(blockID: block.id, command: command)
             },
             onPressReturn: {
                 if slashStates[block.id] != nil {
@@ -394,10 +394,14 @@ struct BlockEditorView: View {
         }
     }
 
-    private func applySlashCommand(blockID: UUID, kind: BlockKind) {
+    private func applySlashCommand(blockID: UUID, command: SlashCommand) {
         guard var block = findBlock(id: blockID, in: noteStore.editorBlocks) else { return }
         if let slash = slashStates[blockID] {
             block.text = String(block.text.dropLast(slash.suffixLength))
+        }
+        guard case .block(let kind) = command else {
+            createSubpage(at: block)
+            return
         }
         updateBlockKind(&block, to: kind)
         _ = replaceBlock(block, id: blockID, in: &noteStore.editorBlocks)
@@ -409,6 +413,21 @@ struct BlockEditorView: View {
             insertBlock(after: blockID, kind: .paragraph)
         }
         focusedBlockID = kind == .columns ? block.children.first?.children.first?.id : blockID
+    }
+
+    private func createSubpage(at block: Block) {
+        noteStore.createSubpage { link in
+            var blocks = noteStore.editorBlocks
+            if block.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && block.children.isEmpty {
+                var replacement = Block(id: block.id, kind: .pageLink, text: link.text)
+                replacement.linkedPageID = link.linkedPageID
+                guard replaceBlock(replacement, id: block.id, in: &blocks) else { return nil }
+            } else {
+                guard replaceBlock(block, id: block.id, in: &blocks),
+                      insertSibling(link, after: block.id, in: &blocks) else { return nil }
+            }
+            return blocks
+        }
     }
 
     private func changeBlockKind(blockID: UUID, to kind: BlockKind) {
@@ -427,6 +446,7 @@ struct BlockEditorView: View {
         if kind == .columns {
             var content = Block(kind: block.kind, text: block.text, children: block.children)
             content.tableRows = block.tableRows
+            content.linkedPageID = block.linkedPageID
             block = Block(id: block.id, kind: .columns, children: [.column(width: 1, blocks: [content])])
             block.addColumn()
             return
@@ -444,6 +464,7 @@ struct BlockEditorView: View {
             slashStates[block.id] = nil
             selectedSlashCommandIndices[block.id] = nil
         }
+        block.linkedPageID = nil
         block.kind = kind
         if kind == .divider {
             block.text = ""
@@ -642,8 +663,8 @@ struct BlockEditorView: View {
     private func selectHighlightedSlashCommand(for blockID: UUID) {
         guard let slashState = slashStates[blockID] else { return }
         let options = SlashCommandMenu.options(matching: slashState.filter)
-        guard let kind = options[safe: selectedSlashCommandIndices[blockID] ?? 0] else { return }
-        applySlashCommand(blockID: blockID, kind: kind)
+        guard let command = options[safe: selectedSlashCommandIndices[blockID] ?? 0] else { return }
+        applySlashCommand(blockID: blockID, command: command)
     }
 }
 

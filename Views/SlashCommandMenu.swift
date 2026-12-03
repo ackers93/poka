@@ -1,21 +1,47 @@
 import SwiftUI
 
-struct SlashCommandMenu: View {
-    let filter: String
-    let selectedIndex: Int
-    let onSelect: (BlockKind) -> Void
+enum SlashCommand: Hashable {
+    case page
+    case block(BlockKind)
 
-    static func options(matching filter: String) -> [BlockKind] {
-        let query = filter.lowercased()
-        let all = BlockKind.allCases.filter { $0 != .paragraph || query.isEmpty }
-        guard !query.isEmpty else { return all }
-        return all.filter { kind in
-            kind.menuTitle.lowercased().contains(query)
-                || kind.menuKeywords.contains(where: { $0.hasPrefix(query) || $0.contains(query) })
+    var title: String {
+        switch self {
+        case .page: "Page"
+        case .block(let kind): kind.menuTitle
         }
     }
 
-    private var options: [BlockKind] {
+    var systemImage: String {
+        switch self {
+        case .page: "doc"
+        case .block(let kind): kind.systemImage
+        }
+    }
+
+    var keywords: [String] {
+        switch self {
+        case .page: ["new page", "subpage"]
+        case .block(let kind): kind.menuKeywords
+        }
+    }
+}
+
+struct SlashCommandMenu: View {
+    let filter: String
+    let selectedIndex: Int
+    let onSelect: (SlashCommand) -> Void
+
+    static func options(matching filter: String) -> [SlashCommand] {
+        let query = filter.lowercased()
+        let blocks = BlockKind.allCases.map(SlashCommand.block)
+        guard !query.isEmpty else { return blocks + [.page] }
+        let all: [SlashCommand] = [.page] + blocks.filter { $0 != .block(.paragraph) }
+        return all.filter { command in
+            command.title.lowercased().contains(query) || command.keywords.contains { $0.contains(query) }
+        }
+    }
+
+    private var options: [SlashCommand] {
         Self.options(matching: filter)
     }
 
@@ -34,11 +60,11 @@ struct SlashCommandMenu: View {
                     .foregroundStyle(.secondary)
                     .padding(12)
             } else {
-                ForEach(Array(options.enumerated()), id: \.element.id) { index, kind in
+                ForEach(Array(options.enumerated()), id: \.element) { index, command in
                     Button {
-                        onSelect(kind)
+                        onSelect(command)
                     } label: {
-                        Label(kind.menuTitle, systemImage: kind.systemImage)
+                        Label(command.title, systemImage: command.systemImage)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)

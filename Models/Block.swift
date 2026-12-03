@@ -76,6 +76,7 @@ struct Block: Identifiable, Equatable, Codable {
     let id: UUID
     var kind: BlockKind
     var text: String
+    var linkedPageID: UUID?
     var tableRows: [[String]]?
     var children: [Block]
     // Column containers live in a columns block's children so ordinary tree edits work inside them.

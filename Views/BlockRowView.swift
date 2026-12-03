@@ -17,7 +17,7 @@ struct BlockRowView: View {
     var isFocused: Bool
     var focusedBlockID: Binding<UUID?>
     let onTextChange: (String) -> Void
-    let onSelectSlashCommand: (BlockKind) -> Void
+    let onSelectSlashCommand: (SlashCommand) -> Void
     let onPressReturn: () -> Void
     let onPressDeleteWhenEmpty: () -> Bool
     let onPressDeleteDivider: () -> Bool
@@ -665,8 +665,16 @@ private struct PageLinkRow: View {
         return note.fileURL.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
     }
 
+    private var target: Note? {
+        guard let id = block.linkedPageID else {
+            return store.notes.first { path(for: $0) == block.text }
+        }
+        let matches = store.notes.filter { $0.frontmatter.pageID == id }
+        return matches.count == 1 ? matches.first : matches.first { path(for: $0) == block.text }
+    }
+
     var body: some View {
-        let target = store.notes.first { path(for: $0) == block.text }
+        let target = self.target
         Button {
             if let target { store.select(target) }
             else { pickerID = block.id }
@@ -687,7 +695,10 @@ private struct PageLinkRow: View {
             set: { if !$0 && pickerID == block.id { pickerID = nil } }
         )) {
             PageLinkPicker(notes: store.notes.filter { $0.id != store.selectedNoteID }, path: path) { note in
-                block.text = path(for: note)
+                var updated = block
+                updated.text = path(for: note)
+                updated.linkedPageID = nil
+                block = updated
                 pickerID = nil
             }
         }

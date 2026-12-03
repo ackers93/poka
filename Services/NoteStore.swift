@@ -20,6 +20,33 @@ final class NoteStore {
         return notes.first { $0.id == id }
     }
 
+    var sidebarNoteParents: [String: String] {
+        let identifiedNotes = Dictionary(grouping: notes, by: { $0.frontmatter.pageID })
+        var parents: [String: String] = [:]
+        for note in notes {
+            if let parentID = note.frontmatter.parentPageID,
+               let candidates = identifiedNotes[parentID], candidates.count == 1 {
+                parents[note.id] = candidates[0].id
+            }
+        }
+
+        // Keep every page reachable if frontmatter was edited into a cycle.
+        var checked: Set<String> = []
+        for note in notes {
+            var path: Set<String> = []
+            var current = note.id
+            while !checked.contains(current), let parent = parents[current] {
+                guard path.insert(current).inserted else {
+                    parents[current] = nil
+                    break
+                }
+                current = parent
+            }
+            checked.formUnion(path)
+        }
+        return parents
+    }
+
     func bind(vault: VaultService) {
         self.vault = vault
     }
@@ -86,30 +113,78 @@ final class NoteStore {
         guard let root = vault?.startAccessingVault() else { return }
         defer { vault?.stopAccessingVault() }
 
-        let parent = folder ?? root
-
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HHmm"
         let base = "Note \(formatter.string(from: Date()))"
-        var url = parent.appendingPathComponent("\(base).md", isDirectory: false)
-        var index = 1
-        while FileManager.default.fileExists(atPath: url.path) {
-            url = parent.appendingPathComponent("\(base) \(index).md", isDirectory: false)
-            index += 1
-        }
-
         let date = Self.metadataDate()
         let frontmatter = NoteFrontmatter.empty.updating(name: base, created: date, updated: date)
-        let initial = frontmatter.rendered(with: MarkdownCodec.serialize([Block(kind: .heading1, text: base)]))
+        let url = availableNoteURL(in: folder ?? root, named: base)
+        let note = Note(title: base, fileURL: url, modifiedAt: Date(), frontmatter: frontmatter)
         do {
-            try initial.write(to: url, atomically: true, encoding: .utf8)
+            flushSave()
+            try writeNewNote(note)
             reload()
-            if let created = notes.first(where: { $0.fileURL == url }) {
+            if let created = notes.first(where: { $0.id == note.id }) {
                 select(created)
             }
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    func createSubpage(insertingLink: (Block) -> [Block]?) {
+        guard let parent = selectedNote, loadedFileURL?.path == parent.id,
+              let root = vault?.startAccessingVault() else { return }
+        defer { vault?.stopAccessingVault() }
+
+        let directory = parent.fileURL.deletingLastPathComponent()
+        let url = availableNoteURL(in: directory, named: "Untitled")
+        let title = url.deletingPathExtension().lastPathComponent
+        let pageID = UUID()
+        let path = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+        var link = Block(kind: .pageLink, text: path)
+        link.linkedPageID = pageID
+        guard let blocks = insertingLink(link) else { return }
+
+        do {
+            let parentID = try ensurePageID(for: parent.id)
+            let date = Self.metadataDate()
+            let frontmatter = NoteFrontmatter.empty.updating(created: date, updated: date)
+                .identifyingPage(as: pageID).updatingParentPage(parentID)
+            let page = Note(title: title, fileURL: url, modifiedAt: Date(), frontmatter: frontmatter)
+            try writeNewNote(page)
+            do {
+                try writeEditorBlocks(blocks, to: parent)
+            } catch {
+                do {
+                    try FileManager.default.removeItem(at: url)
+                } catch {
+                    notes.insert(page, at: 0)
+                }
+                throw error
+            }
+            saveTask?.cancel()
+            saveTask = nil
+            notes.insert(page, at: 0)
+            select(page)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func availableNoteURL(in directory: URL, named name: String) -> URL {
+        var url = directory.appendingPathComponent("\(name).md", isDirectory: false)
+        var index = 1
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = directory.appendingPathComponent("\(name) \(index).md", isDirectory: false)
+            index += 1
+        }
+        return url
+    }
+
+    private func writeNewNote(_ note: Note) throws {
+        let body = MarkdownCodec.serialize([Block(kind: .heading1, text: note.title)])
+        try note.frontmatter.rendered(with: body).write(to: note.fileURL, atomically: true, encoding: .utf8)
     }
 
     func createFolder(named name: String, in folder: URL? = nil) {
@@ -132,13 +207,44 @@ final class NoteStore {
         }
     }
 
-    func moveNote(id: String, to folder: URL) {
+    func nestNote(id: String, under parent: Note) {
+        guard let note = notes.first(where: { $0.id == id }), id != parent.id else { return }
+        let parents = sidebarNoteParents
+        guard parents[id] != parent.id else { return }
+        var ancestor = parents[parent.id]
+        while let candidate = ancestor {
+            guard candidate != id else {
+                errorMessage = "A page can’t be moved under one of its subpages."
+                return
+            }
+            ancestor = parents[candidate]
+        }
+
+        guard vault?.startAccessingVault() != nil else { return }
+        defer { vault?.stopAccessingVault() }
+        do {
+            let parentID = try ensurePageID(for: parent.id)
+            try updatePageFrontmatter(for: note) { $0.updatingParentPage(parentID) }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func moveNote(id: String, to folder: URL?) {
         guard let note = notes.first(where: { $0.id == id }) else { return }
         guard let root = vault?.startAccessingVault() else { return }
         defer { vault?.stopAccessingVault() }
 
-        let destination = folder.appendingPathComponent(note.fileURL.lastPathComponent, isDirectory: false)
-        guard destination != note.fileURL else { return }
+        let destination = (folder ?? root).appendingPathComponent(note.fileURL.lastPathComponent, isDirectory: false)
+        if destination.path == note.id {
+            guard note.frontmatter.parentPageID != nil else { return }
+            do {
+                try updatePageFrontmatter(for: note) { $0.updatingParentPage(nil) }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            return
+        }
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             errorMessage = "A note named \(note.fileURL.lastPathComponent) already exists in this folder."
             return
@@ -147,7 +253,11 @@ final class NoteStore {
         do {
             flushSave()
             let original = try String(contentsOf: note.fileURL, encoding: .utf8)
-            let updated = NoteMedia.rebaseLinks(in: original, from: note.fileURL, to: destination, vault: root)
+            var updated = NoteMedia.rebaseLinks(in: original, from: note.fileURL, to: destination, vault: root)
+            let document = MarkdownDocument.parse(updated)
+            if document.frontmatter.parentPageID != nil {
+                updated = document.frontmatter.updatingParentPage(nil).rendered(with: document.body)
+            }
             try FileManager.default.moveItem(at: note.fileURL, to: destination)
             if updated != original {
                 do {
@@ -163,6 +273,31 @@ final class NoteStore {
             }
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func ensurePageID(for noteID: String) throws -> UUID {
+        guard let note = notes.first(where: { $0.id == noteID }) else { throw CocoaError(.fileNoSuchFile) }
+        if let id = note.frontmatter.pageID,
+           !notes.contains(where: { $0.id != noteID && $0.frontmatter.pageID == id }) {
+            return id
+        }
+
+        let id = UUID()
+        try updatePageFrontmatter(for: note) { $0.identifyingPage(as: id) }
+        return id
+    }
+
+    private func updatePageFrontmatter(for note: Note, _ update: (NoteFrontmatter) -> NoteFrontmatter) throws {
+        let source = try String(contentsOf: note.fileURL, encoding: .utf8)
+        let document = MarkdownDocument.parse(source)
+        let frontmatter = update(document.frontmatter)
+        try frontmatter.rendered(with: document.body).write(to: note.fileURL, atomically: true, encoding: .utf8)
+        if let index = notes.firstIndex(where: { $0.id == note.id }) {
+            notes[index].frontmatter = frontmatter
+        }
+        if loadedFileURL?.path == note.id {
+            loadedFrontmatter = frontmatter
         }
     }
 
@@ -184,6 +319,7 @@ final class NoteStore {
         }
 
         do {
+            flushSave()
             try FileManager.default.moveItem(at: folder, to: destination)
             reload()
         } catch {
@@ -230,20 +366,47 @@ final class NoteStore {
         }
     }
 
-    func deleteSelectedNote() {
-        guard let note = selectedNote else { return }
-        guard vault?.startAccessingVault() != nil else { return }
+    func deleteNote(_ note: Note) throws {
+        guard notes.contains(where: { $0.id == note.id }) else { return }
+        try deleteItem(at: note.fileURL, includingDescendants: false)
+    }
+
+    func deleteFolder(_ folder: NoteFolder) throws {
+        guard folders.contains(where: { $0.id == folder.id }) else { return }
+        try deleteItem(at: folder.url, includingDescendants: true)
+    }
+
+    private func deleteItem(at url: URL, includingDescendants: Bool) throws {
+        guard vault?.startAccessingVault() != nil else { throw CocoaError(.fileWriteNoPermission) }
         defer { vault?.stopAccessingVault() }
 
-        do {
-            try FileManager.default.removeItem(at: note.fileURL)
-            selectedNoteID = nil
+        let targetPath = url.path
+        func matches(_ candidate: URL) -> Bool {
+            let path = candidate.path
+            return path == targetPath || (includingDescendants && path.hasPrefix(targetPath + "/"))
+        }
+
+        let deletesSelectedNote = selectedNote.map { matches($0.fileURL) } ?? false
+        let deletesLoadedNote = loadedFileURL.map(matches) ?? false
+        try FileManager.default.removeItem(at: url)
+
+        notes.removeAll { matches($0.fileURL) }
+        if includingDescendants {
+            folders.removeAll { matches($0.url) }
+        }
+
+        if deletesLoadedNote {
+            saveTask?.cancel()
+            saveTask = nil
             editorBlocks = [Block()]
             loadedFileURL = nil
             loadedFrontmatter = .empty
-            reload()
-        } catch {
-            errorMessage = error.localizedDescription
+        }
+        if deletesSelectedNote {
+            selectedNoteID = notes.first?.id
+        }
+        if deletesLoadedNote || deletesSelectedNote {
+            loadSelectedNoteContent()
         }
     }
 
@@ -302,25 +465,29 @@ final class NoteStore {
 
     private func saveEditorIfNeeded() {
         saveTask = nil
-        guard let fileURL = loadedFileURL, let note = selectedNote else { return }
+        guard let fileURL = loadedFileURL, let note = notes.first(where: { $0.id == fileURL.path }) else { return }
         guard vault?.startAccessingVault() != nil else { return }
         defer { vault?.stopAccessingVault() }
 
-        let markdown = MarkdownCodec.serialize(editorBlocks)
-        let frontmatter = loadedFrontmatter.updating(updated: Self.metadataDate())
         do {
-            try frontmatter.rendered(with: markdown).write(to: fileURL, atomically: true, encoding: .utf8)
-            let filename = fileURL.deletingPathExtension().lastPathComponent
-            let title = frontmatter.name ?? Note.title(from: markdown, fallback: filename)
-            if let idx = notes.firstIndex(where: { $0.id == note.id }) {
-                notes[idx].title = title
-                notes[idx].modifiedAt = Date()
-                notes[idx].frontmatter = frontmatter
-            }
-            loadedFrontmatter = frontmatter
+            try writeEditorBlocks(editorBlocks, to: note)
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func writeEditorBlocks(_ blocks: [Block], to note: Note) throws {
+        let markdown = MarkdownCodec.serialize(blocks)
+        let frontmatter = loadedFrontmatter.updating(updated: Self.metadataDate())
+        try frontmatter.rendered(with: markdown).write(to: note.fileURL, atomically: true, encoding: .utf8)
+        let filename = note.fileURL.deletingPathExtension().lastPathComponent
+        let title = frontmatter.name ?? Note.title(from: markdown, fallback: filename)
+        if let index = notes.firstIndex(where: { $0.id == note.id }) {
+            notes[index].title = title
+            notes[index].modifiedAt = Date()
+            notes[index].frontmatter = frontmatter
+        }
+        loadedFrontmatter = frontmatter
     }
 
     private static func metadataDate() -> String {

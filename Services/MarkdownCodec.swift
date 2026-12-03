@@ -106,11 +106,8 @@ enum MarkdownCodec {
                 continue
             }
 
-            if trimmed.hasPrefix("[["), trimmed.hasSuffix("]]"), trimmed.count >= 4,
-               !trimmed.dropFirst(2).dropLast(2).contains(where: { $0 == "[" || $0 == "]" }),
-               let path = trimmed.dropFirst(2).dropLast(2).removingPercentEncoding,
-               path.isEmpty || path.lowercased().hasSuffix(".md") {
-                blocks.append(Block(kind: .pageLink, text: path))
+            if let link = pageLink(in: trimmed) {
+                blocks.append(link)
             } else if trimmed.hasPrefix("### ") {
                 blocks.append(Block(kind: .heading3, text: String(trimmed.dropFirst(4))))
             } else if trimmed.hasPrefix("## ") {
@@ -184,6 +181,26 @@ enum MarkdownCodec {
         }
     }
 
+    private static func pageLink(in line: String) -> Block? {
+        var link = line[...]
+        var pageID: UUID?
+        if let marker = line.range(of: "]] <!-- poka:page "), line.hasSuffix(" -->") {
+            let identifier = String(line[marker.upperBound...].dropLast(" -->".count))
+            guard let id = UUID(uuidString: identifier) else { return nil }
+            pageID = id
+            link = line[..<line.index(marker.lowerBound, offsetBy: 2)]
+        }
+
+        guard link.hasPrefix("[["), link.hasSuffix("]]"), link.count >= 4 else { return nil }
+        let encodedPath = link.dropFirst(2).dropLast(2)
+        guard !encodedPath.contains(where: { $0 == "[" || $0 == "]" }),
+              let path = encodedPath.removingPercentEncoding,
+              path.isEmpty || path.lowercased().hasSuffix(".md") else { return nil }
+        var block = Block(kind: .pageLink, text: path)
+        block.linkedPageID = pageID
+        return block
+    }
+
     static func serialize(_ blocks: [Block]) -> String {
         var lines: [String] = []
         for block in blocks {
@@ -218,7 +235,8 @@ enum MarkdownCodec {
             case .pageLink:
                 let allowed = CharacterSet(charactersIn: "%[]").union(.newlines).inverted
                 let path = block.text.addingPercentEncoding(withAllowedCharacters: allowed) ?? block.text
-                lines.append("[[\(path)]]")
+                let identifier = block.linkedPageID.map { " <!-- poka:page \($0.uuidString) -->" } ?? ""
+                lines.append("[[\(path)]]\(identifier)")
             case .paragraph:
                 lines.append(block.text)
             case .heading1:

@@ -45,6 +45,8 @@ struct NoteFrontmatter: Hashable, Sendable {
 
     var name: String? { value(for: "name") }
     var icon: String? { value(for: "icon") }
+    var pageID: UUID? { value(for: "poka-page-id").flatMap(UUID.init(uuidString:)) }
+    var parentPageID: UUID? { value(for: "poka-parent-id").flatMap(UUID.init(uuidString:)) }
     var tags: [String] {
         guard let raw = value(for: "tags") else { return [] }
         let trimmed = raw.trimmingCharacters(in: .whitespaces)
@@ -72,6 +74,22 @@ struct NoteFrontmatter: Hashable, Sendable {
             copy.set("icon", value: Self.quote(icon))
         } else {
             copy.remove("icon")
+        }
+        return copy
+    }
+
+    func identifyingPage(as id: UUID) -> NoteFrontmatter {
+        var copy = self
+        copy.set("poka-page-id", value: id.uuidString)
+        return copy
+    }
+
+    func updatingParentPage(_ id: UUID?) -> NoteFrontmatter {
+        var copy = self
+        if let id {
+            copy.set("poka-parent-id", value: id.uuidString)
+        } else {
+            copy.remove("poka-parent-id")
         }
         return copy
     }
