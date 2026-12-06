@@ -52,6 +52,7 @@ final class NoteStore {
     }
 
     func reload() {
+        flushSave()
         guard let root = vault?.startAccessingVault() else {
             notes = []
             folders = []
@@ -178,6 +179,7 @@ final class NoteStore {
         var copy = Block(kind: block.kind, text: text, children: children)
         copy.linkedPageID = block.linkedPageID
         copy.tableRows = block.tableRows
+        copy.kanban = block.kanban
         copy.columnWidth = block.columnWidth
         return copy
     }

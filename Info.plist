@@ -6,6 +6,16 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>app.poka.notes.kanban-card</string>
+			<key>UTTypeDescription</key>
+			<string>Poka Kanban Card</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>app.poka.notes.block</string>
 			<key>UTTypeDescription</key>
 			<string>Poka Note Block</string>

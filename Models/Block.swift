@@ -14,12 +14,14 @@ enum BlockKind: String, CaseIterable, Identifiable, Codable {
     case table
     case pageLink
     case columns
+    case kanban
 
     var id: String { rawValue }
 
     var menuTitle: String {
         switch self {
         case .columns: "Columns"
+        case .kanban: "Kanban Board"
         case .pageLink: "Link to page"
         case .paragraph: "Text"
         case .heading1: "Heading 1"
@@ -38,6 +40,7 @@ enum BlockKind: String, CaseIterable, Identifiable, Codable {
     var menuKeywords: [String] {
         switch self {
         case .columns: ["columns", "split", "layout"]
+        case .kanban: ["kanban", "board", "workflow"]
         case .pageLink: ["link", "page"]
         case .paragraph: ["text", "paragraph", "p"]
         case .heading1: ["h1", "heading1", "heading", "title"]
@@ -56,6 +59,7 @@ enum BlockKind: String, CaseIterable, Identifiable, Codable {
     var systemImage: String {
         switch self {
         case .columns: "rectangle.split.2x1"
+        case .kanban: "rectangle.split.3x1"
         case .pageLink: "link"
         case .paragraph: "text.alignleft"
         case .heading1: "textformat.size.larger"
@@ -78,6 +82,7 @@ struct Block: Identifiable, Equatable, Codable {
     var text: String
     var linkedPageID: UUID?
     var tableRows: [[String]]?
+    var kanban: KanbanBoard?
     var children: [Block]
     // Column containers live in a columns block's children so ordinary tree edits work inside them.
     var columnWidth: Double?
@@ -103,6 +108,7 @@ struct Block: Identifiable, Equatable, Codable {
         self.kind = kind
         self.text = text
         self.tableRows = kind == .table ? Self.newTable(title: text) : nil
+        self.kanban = kind == .kanban ? KanbanBoard(title: text) : nil
         self.children = children
     }
 }

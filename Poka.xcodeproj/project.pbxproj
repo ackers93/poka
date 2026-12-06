@@ -63,6 +63,10 @@
 		E742AD6661490AEDFEB66A41 /* PokaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = "TEMP_4CEBBF17-2E88-46FE-BE22-EC68025AD3B6" /* PokaApp.swift */; };
 		E8DFE948D3A7D5C108C0986C /* pre-push.sample in Resources */ = {isa = PBXBuildFile; fileRef = A6253126533CF59A23B2473C /* pre-push.sample */; };
 		EA06E328C3427CBB8F3D07A0 /* pre-merge-commit.sample in Resources */ = {isa = PBXBuildFile; fileRef = C359AA61981A38019DC81738 /* pre-merge-commit.sample */; };
+		834D112B1BAD4F71A378C27C /* KanbanBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFA07ED7EEF14F25A64D371B /* KanbanBoard.swift */; };
+		FC7B6AF1440C47F2931E9B2B /* KanbanBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFA07ED7EEF14F25A64D371B /* KanbanBoard.swift */; };
+		0C5DB64B57584CFBA7FB9974 /* KanbanBoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94927F14CA1E4096B3DF8781 /* KanbanBoardView.swift */; };
+		A726595F57A848D0BA1E1A95 /* KanbanBoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94927F14CA1E4096B3DF8781 /* KanbanBoardView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -138,6 +142,8 @@
 		F81EAB7C13A5E22F9AD617D0 /* 9cc198b7224b065de40e0bb8e99d02371c6a76 */ = {isa = PBXFileReference; lastKnownFileType = file; path = 9cc198b7224b065de40e0bb8e99d02371c6a76; sourceTree = "<group>"; };
 		F94E56338E9638269894EC33 /* COMMIT_EDITMSG */ = {isa = PBXFileReference; lastKnownFileType = text; path = COMMIT_EDITMSG; sourceTree = "<group>"; };
 		"TEMP_4CEBBF17-2E88-46FE-BE22-EC68025AD3B6" /* PokaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PokaApp.swift; sourceTree = "<group>"; };
+		CFA07ED7EEF14F25A64D371B /* KanbanBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanbanBoard.swift; sourceTree = "<group>"; };
+		94927F14CA1E4096B3DF8781 /* KanbanBoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanbanBoardView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -169,6 +175,7 @@
 			isa = PBXGroup;
 			children = (
 				4BA71DB789BC972121334D84 /* Block.swift */,
+				CFA07ED7EEF14F25A64D371B /* KanbanBoard.swift */,
 				1F57900BFB5760C6F9FB04AC /* Note.swift */,
 			);
 			path = Models;
@@ -279,6 +286,7 @@
 			children = (
 				F7E64ADEBFEB4BFF354C07A5 /* BlockEditorView.swift */,
 				424102EF8FE9C66FA75A2553 /* BlockRowView.swift */,
+				94927F14CA1E4096B3DF8781 /* KanbanBoardView.swift */,
 				053399BE67F04FC1A0A04EF8 /* MainWorkspaceView.swift */,
 				2F8449881DBE38F744554289 /* NoteEditorView.swift */,
 				B856B94180D518CC15CF6E41 /* RootView.swift */,
@@ -698,8 +706,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				7DBA3B74677D009FC1BE489A /* Block.swift in Sources */,
+				834D112B1BAD4F71A378C27C /* KanbanBoard.swift in Sources */,
 				A43EAF6E744D8C1F6A2061E0 /* BlockEditorView.swift in Sources */,
 				028247C8B423695EBD92C632 /* BlockRowView.swift in Sources */,
+				0C5DB64B57584CFBA7FB9974 /* KanbanBoardView.swift in Sources */,
 				C32E7EE219D89B7F98165F0E /* MainWorkspaceView.swift in Sources */,
 				8A999AA3E62E2BA7F393CF58 /* MarkdownCodec.swift in Sources */,
 				8A999AA4E62E2BA7F393CF58 /* NoteMedia.swift in Sources */,
@@ -719,8 +729,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				915BCBD2E36230B6B6F5FAC0 /* Block.swift in Sources */,
+				FC7B6AF1440C47F2931E9B2B /* KanbanBoard.swift in Sources */,
 				E08C248FF98E5871BFDC3960 /* BlockEditorView.swift in Sources */,
 				16FAA52D98AA8196EACED0FD /* BlockRowView.swift in Sources */,
+				A726595F57A848D0BA1E1A95 /* KanbanBoardView.swift in Sources */,
 				054675260AB8A033A1B23614 /* MainWorkspaceView.swift in Sources */,
 				72AD37294CC3BB88342DBCBC /* MarkdownCodec.swift in Sources */,
 				72AD372A4CC3BB88342DBCBC /* NoteMedia.swift in Sources */,

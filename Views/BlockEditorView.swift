@@ -409,7 +409,9 @@ struct BlockEditorView: View {
             },
             set: { updatedBlock in
                 guard replaceBlock(updatedBlock, id: block.id, in: &noteStore.editorBlocks) else { return }
-                if [.table, .pageLink, .columns].contains(updatedBlock.kind) { noteStore.commitEditorBlocks(noteStore.editorBlocks) }
+                if [.table, .pageLink, .columns, .kanban].contains(updatedBlock.kind) {
+                    noteStore.commitEditorBlocks(noteStore.editorBlocks)
+                }
             }
         )
     }
@@ -455,6 +457,13 @@ struct BlockEditorView: View {
         }
         guard case .block(let kind) = command else {
             createSubpage(at: block)
+            return
+        }
+        if kind == .kanban, block.kind == .toggle, !block.children.isEmpty {
+            _ = replaceBlock(block, id: blockID, in: &noteStore.editorBlocks)
+            slashStates[blockID] = nil
+            selectedSlashCommandIndices[blockID] = nil
+            insertBlock(after: blockID, kind: kind)
             return
         }
         updateBlockKind(&block, to: kind)
@@ -553,6 +562,7 @@ struct BlockEditorView: View {
         if kind == .columns {
             var content = Block(kind: block.kind, text: block.text, children: block.children)
             content.tableRows = block.tableRows
+            content.kanban = block.kanban
             content.linkedPageID = block.linkedPageID
             block = Block(id: block.id, kind: .columns, children: [.column(width: 1, blocks: [content])])
             block.addColumn()
@@ -564,6 +574,10 @@ struct BlockEditorView: View {
         } else if block.kind == .table, kind != .table {
             block.text = MarkdownCodec.serialize([block])
             block.tableRows = nil
+        }
+        if kind == .kanban, block.kind != .kanban {
+            block.kanban = KanbanBoard(title: block.text.trimmingCharacters(in: .whitespacesAndNewlines))
+            block.text = ""
         }
         if kind == .pageLink {
             block.text = ""

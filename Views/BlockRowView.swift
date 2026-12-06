@@ -94,6 +94,11 @@ struct BlockRowView: View {
                         get: { block.tableRows ?? Block.newTable(title: block.text) },
                         set: { block.tableRows = $0 }
                     ))
+                } else if block.kind == .kanban, let board = block.kanban {
+                    KanbanBoardView(blockID: block.id, board: Binding(
+                        get: { block.kanban ?? board },
+                        set: { block.kanban = $0 }
+                    ))
                 } else if block.kind == .divider {
                     #if os(macOS)
                     MacDividerView(
@@ -259,6 +264,15 @@ private struct BlockControls: View {
     let onDragStart: () -> Void
     let blockID: UUID
 
+    private var conversionOptions: [BlockKind] {
+        switch currentKind {
+        case .columns: []
+        case .kanban: [.columns]
+        case .toggle: BlockKind.allCases.filter { $0 != .kanban }
+        default: BlockKind.allCases
+        }
+    }
+
     var body: some View {
         HStack(spacing: 2) {
             Button(action: onAddBlock) {
@@ -270,7 +284,7 @@ private struct BlockControls: View {
             .accessibilityLabel(currentKind == .toggle ? "Add nested block" : "Add block below")
 
             Menu {
-                ForEach(currentKind == .columns ? [] : BlockKind.allCases) { kind in
+                ForEach(conversionOptions) { kind in
                     Button {
                         onChangeKind(kind)
                     } label: {

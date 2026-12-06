@@ -65,6 +65,7 @@ enum MarkdownCodec {
             }
 
             if trimmed.hasPrefix("```") {
+                let fenceStart = index
                 var body: [String] = []
                 index = lines.index(after: index)
                 while index < lines.endIndex {
@@ -75,6 +76,20 @@ enum MarkdownCodec {
                     }
                     body.append(inner)
                     index = lines.index(after: index)
+                }
+                if trimmed == "```poka-kanban" {
+                    if let board = try? JSONDecoder().decode(KanbanBoard.self, from: Data(body.joined(separator: "\n").utf8)),
+                       !board.columns.isEmpty,
+                       Set(board.columns.map(\.id)).count == board.columns.count,
+                       Set(board.cards.map(\.id)).count == board.cards.count,
+                       Set(board.cards.map(\.columnID)).isSubset(of: Set(board.columns.map(\.id))) {
+                        var block = Block(kind: .kanban)
+                        block.kanban = board
+                        blocks.append(block)
+                    } else {
+                        blocks.append(Block(text: lines[fenceStart..<index].joined(separator: "\n")))
+                    }
+                    continue
                 }
                 blocks.append(Block(kind: .code, text: body.joined(separator: "\n")))
                 continue
@@ -205,6 +220,18 @@ enum MarkdownCodec {
         var lines: [String] = []
         for block in blocks {
             switch block.kind {
+            case .kanban:
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+                let board = block.kanban ?? KanbanBoard(title: block.text)
+                if let data = try? encoder.encode(board) {
+                    // Keep Unicode line separators inside JSON strings from becoming Markdown lines.
+                    let json = String(decoding: data, as: UTF8.self)
+                        .replacingOccurrences(of: "\u{0085}", with: "\\u0085")
+                        .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+                        .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+                    lines += ["```poka-kanban", json, "```"]
+                }
             case .columns:
                 lines.append("<!-- poka:columns -->")
                 for column in block.children {
